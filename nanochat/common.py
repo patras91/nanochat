@@ -92,12 +92,24 @@ def get_dist_info():
 def compute_init():
     """Basic initialization that we keep doing over and over, so make common."""
 
-    # CUDA is currently required
-    assert torch.cuda.is_available(), "CUDA is needed for a distributed run atm"
+    # Detect available device (CUDA, MPS, or CPU)
+    if torch.cuda.is_available():
+        device_type = "cuda"
+        device_id = 0
+    elif hasattr(torch.backends, 'mps') and torch.backends.mps.is_available():
+        device_type = "mps"
+        device_id = 0
+    else:
+        device_type = "cpu"
+        device_id = 0
 
     # Reproducibility
     torch.manual_seed(42)
-    torch.cuda.manual_seed(42)
+    if device_type == "cuda":
+        torch.cuda.manual_seed(42)
+    elif device_type == "mps":
+        # MPS doesn't have manual_seed, but we can set the global seed
+        pass
     # skipping full reproducibility for now, possibly investigate slowdown later
     # torch.use_deterministic_algorithms(True)
     # torch.backends.cudnn.deterministic = True
@@ -108,16 +120,23 @@ def compute_init():
 
     # Distributed setup: Distributed Data Parallel (DDP), optional
     ddp, ddp_rank, ddp_local_rank, ddp_world_size = get_dist_info()
-    if ddp:
+    if ddp and device_type == "cuda":
         device = torch.device("cuda", ddp_local_rank)
         torch.cuda.set_device(device) # make "cuda" default to this device
         dist.init_process_group(backend="nccl", device_id=device)
         dist.barrier()
     else:
-        device = torch.device("cuda")
+        # For MPS or CPU, use single device (no DDP)
+        if device_type == "cuda":
+            device = torch.device("cuda")
+        elif device_type == "mps":
+            device = torch.device("mps")
+        else:
+            device = torch.device("cpu")
 
     if ddp_rank == 0:
         logger.info(f"Distributed world size: {ddp_world_size}")
+        logger.info(f"Using device: {device}")
 
     return ddp, ddp_rank, ddp_local_rank, ddp_world_size, device
 
@@ -125,6 +144,25 @@ def compute_cleanup():
     """Companion function to compute_init, to clean things up before script exit"""
     if is_ddp():
         dist.destroy_process_group()
+
+def get_device_sync():
+    """Get device-specific synchronization function"""
+    if torch.cuda.is_available():
+        return torch.cuda.synchronize
+    elif hasattr(torch.backends, 'mps') and torch.backends.mps.is_available():
+        return lambda: None  # MPS doesn't need explicit sync
+    else:
+        return lambda: None  # CPU doesn't need sync
+
+def get_device_memory_allocated():
+    """Get device-specific memory allocation in MiB"""
+    if torch.cuda.is_available():
+        return torch.cuda.max_memory_allocated() / 1024 / 1024
+    elif hasattr(torch.backends, 'mps') and torch.backends.mps.is_available():
+        # MPS doesn't have max_memory_allocated, return 0 for now
+        return 0.0
+    else:
+        return 0.0  # CPU doesn't track GPU memory
 
 class DummyWandb:
     """Useful if we wish to not use wandb but have all the same signatures"""

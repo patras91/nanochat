@@ -94,7 +94,14 @@ class WorkerPool:
     """Pool of workers, each with a model replica on a different GPU."""
 
     def __init__(self, num_gpus: Optional[int] = None):
-        self.num_gpus = num_gpus if num_gpus is not None else torch.cuda.device_count()
+        if num_gpus is not None:
+            self.num_gpus = num_gpus
+        elif torch.cuda.is_available():
+            self.num_gpus = torch.cuda.device_count()
+        elif hasattr(torch.backends, 'mps') and torch.backends.mps.is_available():
+            self.num_gpus = 1  # MPS only supports single GPU
+        else:
+            self.num_gpus = 1  # CPU fallback
         self.workers: List[Worker] = []
         self.available_workers: asyncio.Queue = asyncio.Queue()
 
@@ -110,6 +117,9 @@ class WorkerPool:
             engine = Engine(model, tokenizer)
             autocast_ctx = torch.amp.autocast(device_type="cuda", dtype=torch.bfloat16)
 
+            device_type = "mps" if hasattr(torch.backends, 'mps') and torch.backends.mps.is_available() else "cuda" if torch.cuda.is_available() else "cpu"
+            autocast_ctx = torch.amp.autocast(device_type=device_type, dtype=torch.bfloat16)
+            
             worker = Worker(
                 gpu_id=gpu_id,
                 device=device,

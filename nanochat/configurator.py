@@ -23,8 +23,10 @@ def print0(s="",**kwargs):
     if ddp_rank == 0:
         print(s, **kwargs)
 
+
 for arg in sys.argv[1:]:
     if '=' not in arg:
+        print(arg)
         # assume it's the name of a config file
         assert not arg.startswith('--')
         config_file = arg

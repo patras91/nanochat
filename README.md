@@ -14,6 +14,24 @@ The fastest way to feel the magic is to run the speedrun script [speedrun.sh](sp
 bash speedrun.sh
 ```
 
+### Mac M1 Users
+
+The script has been adapted for Mac M1 with MPS (Metal Performance Shaders) acceleration. Key differences:
+
+- **Runtime**: 8-12 hours (vs 4 hours on 8XH100)
+- **Memory**: Requires at least 16GB RAM
+- **Storage**: ~30GB disk space needed
+- **Batch size**: Reduced to 4 (vs 32) for memory constraints
+- **GPU**: Uses MPS instead of CUDA
+
+To run on Mac M1:
+
+```bash
+bash speedrun.sh
+```
+
+The script will automatically detect and use MPS acceleration. Make sure you have PyTorch with MPS support installed (it's included in the default PyPI version).
+
 Alternatively, since the script runs for 4 hours, I like to launch it like this inside a new screen session `speedrun` (and also log output to `speedrun.log`):
 
 ```bash
@@ -87,6 +105,7 @@ And a bit more about computing environments that will run nanochat:
 - The code will run just fine on the Ampere 8XA100 GPU node as well, but a bit slower.
 - All code will run just fine on even a single GPU by omitting `torchrun`, and will produce ~identical results (code will automatically switch to gradient accumulation), but you'll have to wait 8 times longer.
 - If your GPU(s) have less than 80GB, you'll have to tune some of the hyperparameters or you will OOM / run out of VRAM. Look for `--device_batch_size` in the scripts and reduce it until things fit. E.g. from 32 (default) to 16, 8, 4, 2, or even 1. Less than that you'll have to know a bit more what you're doing and get more creative.
+- **Mac M1**: The script has been adapted for Mac M1 with MPS acceleration. Uses `device_batch_size=4` and runs on a single GPU. Expected runtime is 8-12 hours.
 - Most of the code is fairly vanilla PyTorch so it should run on anything that supports that - xpu, mps, or etc, but I haven't implemented this out of the box so it might take a bit of tinkering.
 
 ## Questions

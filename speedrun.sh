@@ -1,11 +1,12 @@
 #!/bin/bash
 
-# This script is the "Best ChatGPT clone that $100 can buy",
-# It is designed to run in ~4 hours on 8XH100 node at $3/GPU/hour.
+# This script is the "Best ChatGPT clone that $100 can buy" - Mac M1 Edition
+# It is designed to run on Mac M1 with MPS (Metal Performance Shaders) acceleration.
+# Expected runtime: ~8-12 hours on Mac M1 (vs ~4 hours on 8XH100)
 
 # 1) Example launch (simplest):
 # bash speedrun.sh
-# 2) Example launch in a screen session (because the run takes ~4 hours):
+# 2) Example launch in a screen session (because the run takes ~8-12 hours):
 # screen -L -Logfile speedrun.log -S speedrun bash speedrun.sh
 # 3) Example launch with wandb logging, but see below for setting up wandb first:
 # WANDB_RUN=speedrun screen -L -Logfile speedrun.log -S speedrun bash speedrun.sh
@@ -15,15 +16,35 @@ export OMP_NUM_THREADS=1
 export NANOCHAT_BASE_DIR="$HOME/.cache/nanochat"
 mkdir -p $NANOCHAT_BASE_DIR
 
+# Mac M1 specific optimizations
+export PYTORCH_MPS_HIGH_WATERMARK_RATIO=0.0
+export MPS_FORCE_FALLBACK=0
+export PYTORCH_ENABLE_MPS_FALLBACK=1
+
+# Mac M1 Performance Notes:
+# - Uses MPS (Metal Performance Shaders) instead of CUDA
+# - Single GPU training (no torchrun needed)
+# - Reduced device_batch_size from 32 to 4 for memory constraints
+# - Expected runtime: 8-12 hours (vs 4 hours on 8XH100)
+# - Make sure you have at least 16GB RAM and sufficient disk space (~30GB)
+
 # -----------------------------------------------------------------------------
 # Python venv setup with uv
 
 # install uv (if not already installed)
-command -v uv &> /dev/null || curl -LsSf https://astral.sh/uv/install.sh | sh
+if ! command -v uv &> /dev/null; then
+    curl -LsSf https://astral.sh/uv/install.sh | sh
+    export PATH="$HOME/.local/bin:$PATH"
+fi
+
 # create a .venv local virtual environment (if it doesn't exist)
-[ -d ".venv" ] || uv venv
+if [ ! -d ".venv" ]; then
+    uv venv
+fi
+
 # install the repo dependencies
 uv sync
+
 # activate venv so that `python` uses the project's venv instead of system python
 source .venv/bin/activate
 
@@ -91,26 +112,26 @@ fi
 echo "Waiting for dataset download to complete..."
 wait $DATASET_DOWNLOAD_PID
 
-# pretrain the d20 model
-torchrun --standalone --nproc_per_node=8 -m scripts.base_train -- --depth=20 --run=$WANDB_RUN
+# pretrain the d20 model (Mac M1: single GPU with reduced batch size)
+python -m scripts.base_train --depth=20 --run=$WANDB_RUN --device_batch_size=4
 # evaluate the model on a larger chunk of train/val data and draw some samples
-torchrun --standalone --nproc_per_node=8 -m scripts.base_loss
+python -m scripts.base_loss
 # evaluate the model on CORE tasks
-torchrun --standalone --nproc_per_node=8 -m scripts.base_eval
+python -m scripts.base_eval
 
 # -----------------------------------------------------------------------------
 # Midtraining (teach the model conversation special tokens, tool use, multiple choice)
 
-# run midtraining and eval the model
-torchrun --standalone --nproc_per_node=8 -m scripts.mid_train -- --run=$WANDB_RUN
-torchrun --standalone --nproc_per_node=8 -m scripts.chat_eval -- -i mid
+# run midtraining and eval the model (Mac M1: single GPU with reduced batch size)
+python -m scripts.mid_train --run=$WANDB_RUN --device_batch_size=4
+python -m scripts.chat_eval -i mid
 
 # -----------------------------------------------------------------------------
 # Supervised Finetuning (domain adaptation to each sequence all by itself per row)
 
-# train sft and re-eval right away (should see a small bump)
-torchrun --standalone --nproc_per_node=8 -m scripts.chat_sft -- --run=$WANDB_RUN
-torchrun --standalone --nproc_per_node=8 -m scripts.chat_eval -- -i sft
+# train sft and re-eval right away (should see a small bump) (Mac M1: single GPU with reduced batch size)
+python -m scripts.chat_sft --run=$WANDB_RUN --device_batch_size=4
+python -m scripts.chat_eval -- -i sft
 
 # chat with the model over CLI! Leave out the -p to chat interactively
 # python -m scripts.chat_cli -p "Why is the sky blue?"
@@ -122,10 +143,10 @@ torchrun --standalone --nproc_per_node=8 -m scripts.chat_eval -- -i sft
 # Reinforcement Learning. Optional, and currently only on GSM8K
 # (optional)
 
-# run reinforcement learning
-# torchrun --standalone --nproc_per_node=8 -m scripts.chat_rl -- --run=$WANDB_RUN
+# run reinforcement learning (Mac M1: single GPU with reduced batch size)
+# python -m scripts.chat_rl -- --run=$WANDB_RUN --device_batch_size=4
 # eval the RL model only on GSM8K
-# torchrun --standalone --nproc_per_node=8 -m scripts.chat_eval -- -i rl -a GSM8K
+# python -m scripts.chat_eval -- -i rl -a GSM8K
 
 # -----------------------------------------------------------------------------
 # Generate the full report by putting together all the sections

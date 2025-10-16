@@ -122,7 +122,9 @@ def main():
 
     # distributed / precision setup
     ddp, ddp_rank, ddp_local_rank, ddp_world_size, device = compute_init()
-    autocast_ctx = torch.amp.autocast(device_type="cuda", dtype=torch.bfloat16)
+    #autocast_ctx = torch.amp.autocast(device_type="cuda", dtype=torch.bfloat16)
+    device_type = "mps" if hasattr(torch.backends, 'mps') and torch.backends.mps.is_available() else "cuda" if torch.cuda.is_available() else "cpu"
+    autocast_ctx = torch.amp.autocast(device_type=device_type, dtype=torch.bfloat16)
 
     # Load model and tokenizer from command line or from file system
     if len(sys.argv) >= 2:

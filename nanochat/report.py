@@ -40,21 +40,30 @@ def get_git_info():
 
 def get_gpu_info():
     """Get GPU information."""
-    if not torch.cuda.is_available():
+    if torch.cuda.is_available():
+        num_devices = torch.cuda.device_count()
+        info = {
+            "available": True,
+            "type": "CUDA",
+            "count": num_devices,
+            "names": [],
+            "memory_gb": []
+        }
+
+        for i in range(num_devices):
+            props = torch.cuda.get_device_properties(i)
+            info["names"].append(props.name)
+            info["memory_gb"].append(props.total_memory / (1024**3))
+    elif hasattr(torch.backends, 'mps') and torch.backends.mps.is_available():
+        info = {
+            "available": True,
+            "type": "MPS",
+            "count": 1,
+            "names": ["Apple Silicon GPU"],
+            "memory_gb": [0]  # MPS doesn't expose memory info
+        }
+    else:
         return {"available": False}
-
-    num_devices = torch.cuda.device_count()
-    info = {
-        "available": True,
-        "count": num_devices,
-        "names": [],
-        "memory_gb": []
-    }
-
-    for i in range(num_devices):
-        props = torch.cuda.get_device_properties(i)
-        info["names"].append(props.name)
-        info["memory_gb"].append(props.total_memory / (1024**3))
 
     # Get CUDA version
     info["cuda_version"] = torch.version.cuda or "unknown"
